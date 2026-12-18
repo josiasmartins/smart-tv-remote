@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -5,6 +8,7 @@ import '../../domain/remote_key.dart';
 import 'remote_controller.dart';
 import 'widgets/connect_sheet.dart';
 import 'widgets/dpad.dart';
+import 'widgets/nfc_sheet.dart';
 import 'widgets/numpad_sheet.dart';
 import 'widgets/remote_button.dart';
 import 'widgets/rocker.dart';
@@ -19,15 +23,29 @@ class RemotePage extends StatefulWidget {
 
 class _RemotePageState extends State<RemotePage> {
   final _controller = RemoteController();
+  final _links = AppLinks();
+  StreamSubscription<Uri>? _linkSub;
 
   @override
   void initState() {
     super.initState();
-    _controller.restore();
+    _start();
+  }
+
+  /// Abre pelo link de uma tag NFC ou reconecta na última TV.
+  Future<void> _start() async {
+    _linkSub = _links.uriLinkStream.listen(_controller.handleLink);
+    final initial = await _links.getInitialLink();
+    if (initial != null) {
+      await _controller.handleLink(initial);
+    } else {
+      await _controller.restore();
+    }
   }
 
   @override
   void dispose() {
+    _linkSub?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -49,13 +67,18 @@ class _RemotePageState extends State<RemotePage> {
       scroll: true,
       (sheetContext) => ConnectSheet(
         scanner: _controller.scanner,
-        onPick: (ip) {
+        onPick: (device, {psk}) {
           Navigator.pop(sheetContext);
-          _controller.connect(ip);
+          _controller.connect(device, key: psk);
         },
       ),
     );
   }
+
+  void _openNfc() => _showSheet(
+        scroll: true,
+        (_) => NfcSheet(controller: _controller),
+      );
 
   void _openNumbers() => _showSheet(
         (_) => NumpadSheet(onKey: _controller.press),
@@ -69,13 +92,13 @@ class _RemotePageState extends State<RemotePage> {
         child: ListenableBuilder(
           listenable: _controller,
           builder: (context, _) {
-            final error = _controller.error;
-            if (error != null) {
+            final notice = _controller.notice;
+            if (notice != null) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (!mounted || _controller.error == null) return;
-                _controller.error = null;
+                if (!mounted || _controller.notice == null) return;
+                _controller.notice = null;
                 ScaffoldMessenger.of(context)
-                    .showSnackBar(SnackBar(content: Text(error)));
+                    .showSnackBar(SnackBar(content: Text(notice)));
               });
             }
             return SingleChildScrollView(
@@ -86,10 +109,17 @@ class _RemotePageState extends State<RemotePage> {
                     children: [
                       StatusPill(
                         status: _controller.status,
-                        ip: _controller.ip,
+                        device: _controller.device,
                         onTap: _openConnect,
                       ),
                       const Spacer(),
+                      RemoteButton(
+                        icon: Icons.nfc,
+                        round: true,
+                        tooltip: 'NFC',
+                        onTap: _openNfc,
+                      ),
+                      const SizedBox(width: 10),
                       RemoteButton(
                         icon: Icons.power_settings_new,
                         color: AppColors.danger,

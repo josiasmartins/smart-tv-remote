@@ -1,16 +1,28 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Guarda o IP da última TV e o token de pareamento de cada TV.
-class TvStorage {
-  Future<String?> lastIp() async =>
-      (await SharedPreferences.getInstance()).getString('tv_ip');
+import '../domain/tv_brand.dart';
+import '../domain/tv_device.dart';
 
-  Future<void> saveIp(String ip) async =>
-      (await SharedPreferences.getInstance()).setString('tv_ip', ip);
+/// Guarda a última TV e o token/chave de pareamento de cada TV.
+class TvStorage {
+  Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
+
+  Future<TvDevice?> lastDevice() async {
+    final p = await _prefs;
+    final brand = TvBrand.parse(p.getString('tv_brand'));
+    final ip = p.getString('tv_ip');
+    return brand == null || ip == null ? null : TvDevice(brand, ip);
+  }
+
+  Future<void> saveDevice(TvDevice d) async {
+    final p = await _prefs;
+    await p.setString('tv_brand', d.brand.name);
+    await p.setString('tv_ip', d.ip);
+  }
 
   Future<String?> token(String ip) async =>
-      (await SharedPreferences.getInstance()).getString('tv_token_$ip');
+      (await _prefs).getString('tv_token_$ip');
 
   Future<void> saveToken(String ip, String token) async =>
-      (await SharedPreferences.getInstance()).setString('tv_token_$ip', token);
+      (await _prefs).setString('tv_token_$ip', token);
 }

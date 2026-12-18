@@ -1,13 +1,18 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:samsung_remote/domain/remote_key.dart';
+import 'package:samsung_remote/domain/tv_brand.dart';
 
 void main() {
-  test('digit devolve o código KEY_n', () {
-    expect(RemoteKey.digit(7).code, 'KEY_7');
+  test('digit devolve a tecla numérica certa', () {
+    expect(RemoteKey.digit(7), RemoteKey.digit7);
+    expect(RemoteKey.digit(0).digitValue, 0);
+    expect(RemoteKey.volumeUp.digitValue, isNull);
   });
 
-  test('códigos seguem o padrão Samsung', () {
-    expect(RemoteKey.volumeUp.code, 'KEY_VOLUP');
-    expect(RemoteKey.enter.code, 'KEY_ENTER');
+  test('parse de teclas e marcas vindas de tags NFC', () {
+    expect(RemoteKey.parse('power'), RemoteKey.power);
+    expect(RemoteKey.parse('xyz'), isNull);
+    expect(TvBrand.parse('lg'), TvBrand.lg);
+    expect(TvBrand.parse(null), isNull);
   });
 }
