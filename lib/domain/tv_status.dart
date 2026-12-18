@@ -1,0 +1,1 @@
+enum TvStatus { disconnected, connecting, waitingApproval, connected }
