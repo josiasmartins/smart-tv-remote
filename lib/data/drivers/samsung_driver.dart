@@ -117,6 +117,7 @@ class SamsungDriver extends TvDriver {
   @override
   Future<bool> launchApp(StreamingApp app) async {
     if (status != TvStatus.connected) return false;
+    if (await _launchViaDial(app)) return true;
     String? id;
     var type = 2;
     for (final a in await _installedApps()) {
@@ -142,6 +143,26 @@ class SamsungDriver extends TvDriver {
     }));
     _launchViaHttp(app, id);
     return true;
+  }
+
+  /// DIAL (porta 8080): o jeito padrão e sem senha de abrir apps em Smart TVs.
+  Future<bool> _launchViaDial(StreamingApp app) async {
+    final ip = _ip;
+    if (ip == null) return false;
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      final req = await http.postUrl(Uri.parse('http://$ip:8080/ws/app/${app.label}'));
+      req.headers.contentType = ContentType.text;
+      final res = await req.close();
+      await res.drain<void>();
+      debugPrint('SAMSUNG dial ${app.label} -> ${res.statusCode}');
+      return res.statusCode == 200 || res.statusCode == 201;
+    } catch (e) {
+      debugPrint('SAMSUNG dial falhou: $e');
+      return false;
+    } finally {
+      http.close(force: true);
+    }
   }
 
   /// Plano B: API HTTP da TV (REST e DIAL), usada quando o WebSocket ignora o comando.

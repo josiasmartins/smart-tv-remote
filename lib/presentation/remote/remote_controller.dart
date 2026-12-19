@@ -212,6 +212,8 @@ class RemoteController extends ChangeNotifier {
     final brand = TvBrand.parse(uri.queryParameters['brand']);
     final ip = uri.queryParameters['ip'];
     final key = RemoteKey.parse(uri.queryParameters['key']);
+    final appName = uri.queryParameters['app'];
+    final app = StreamingApp.values.where((a) => a.name == appName).firstOrNull;
     if (brand == null || ip == null ||
         (ip != TvDevice.irAddress && InternetAddress.tryParse(ip) == null)) {
       _say('Tag inválida.');
@@ -225,7 +227,8 @@ class RemoteController extends ChangeNotifier {
         return;
       }
     }
-    if (key != null) {
+    if (app != null) {
+    } else if (key != null) {
       press(key);
       _say('${key.label} enviado para ${brand.label}.');
     } else {
