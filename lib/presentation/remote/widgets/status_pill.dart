@@ -14,7 +14,11 @@ class StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = device == null ? 'TV' : '${device!.brand.label} · ${device!.ip}';
+    final name = device == null
+        ? 'TV'
+        : device!.isIr
+            ? '${device!.brand.label} · infravermelho'
+            : '${device!.brand.label} · ${device!.ip}';
     final (color, text) = switch (status) {
       TvStatus.connected => (Colors.greenAccent, name),
       TvStatus.connecting => (Colors.amber, 'Conectando...'),

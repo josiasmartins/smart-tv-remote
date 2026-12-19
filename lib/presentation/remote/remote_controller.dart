@@ -4,6 +4,7 @@ import 'dart:io' show InternetAddress;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/drivers/ir_driver.dart';
 import '../../data/drivers/tv_driver.dart';
 import '../../data/tv_scanner.dart';
 import '../../data/tv_storage.dart';
@@ -57,7 +58,7 @@ class RemoteController extends ChangeNotifier {
     await _sub?.cancel();
     await _driver?.dispose();
     device = target;
-    final driver = TvDriver.forBrand(target.brand, storage);
+    final driver = TvDriver.forDevice(target, storage);
     _driver = driver;
     _sub = driver.statusStream.listen(_onStatus);
     if (key != null) await storage.saveToken(target.ip, key);
@@ -149,15 +150,20 @@ class RemoteController extends ChangeNotifier {
       driver.send(key);
       return;
     }
-    ensureConnected().then((ok) {
-      if (ok) {
+    final dev = device;
+    () async {
+      if (dev != null && !dev.isIr && IrDriver.supports(dev.brand) && await IrDriver.hasEmitter()) {
+        IrDriver(storage, dev.brand).send(key);
+        ensureConnected();
+        return;
+      }
+      if (await ensureConnected()) {
         _driver?.send(key);
       } else {
         _say('Sem conexão com a TV. Toque na barra de status para escolher a TV.');
       }
-    });
+    }();
   }
-
   Future<void> launch(StreamingApp app) async {
     HapticFeedback.lightImpact();
     if (!await ensureConnected()) {
@@ -206,7 +212,8 @@ class RemoteController extends ChangeNotifier {
     final brand = TvBrand.parse(uri.queryParameters['brand']);
     final ip = uri.queryParameters['ip'];
     final key = RemoteKey.parse(uri.queryParameters['key']);
-    if (brand == null || ip == null || InternetAddress.tryParse(ip) == null) {
+    if (brand == null || ip == null ||
+        (ip != TvDevice.irAddress && InternetAddress.tryParse(ip) == null)) {
       _say('Tag inválida.');
       return;
     }

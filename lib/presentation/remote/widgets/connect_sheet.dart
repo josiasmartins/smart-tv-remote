@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../data/drivers/ir_driver.dart';
 import '../../../data/tv_scanner.dart';
 import '../../../domain/tv_brand.dart';
 import '../../../domain/tv_device.dart';
@@ -21,10 +22,14 @@ class _ConnectSheetState extends State<ConnectSheet> {
   final _psk = TextEditingController(text: '0000');
   TvBrand _brand = TvBrand.samsung;
   bool _scanning = true;
+  bool _hasIr = false;
 
   @override
   void initState() {
     super.initState();
+    IrDriver.hasEmitter().then((v) {
+      if (mounted) setState(() => _hasIr = v);
+    });
     widget.scanner.scan().listen(
       (d) {
         if (mounted && !_found.contains(d)) setState(() => _found.add(d));
@@ -62,6 +67,16 @@ class _ConnectSheetState extends State<ConnectSheet> {
             const Text('Celular e TV no mesmo Wi-Fi.',
                 style: TextStyle(color: Colors.white54)),
             const SizedBox(height: 16),
+            if (_hasIr) ...[
+              ListTile(
+                leading: const Icon(Icons.settings_remote),
+                title: const Text('Usar infravermelho (sem Wi-Fi)'),
+                subtitle: const Text('Como o controle original: Samsung ou LG'),
+                onTap: () => widget.onPick(TvDevice.ir(
+                    IrDriver.supports(_brand) ? _brand : TvBrand.samsung)),
+              ),
+              const Divider(),
+            ],
             if (_scanning) const LinearProgressIndicator(),
             for (final d in _found)
               ListTile(

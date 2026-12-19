@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import '../../domain/remote_key.dart';
 import '../../domain/streaming_app.dart';
 import '../../domain/tv_brand.dart';
@@ -13,6 +15,7 @@ class SamsungDriver extends TvDriver {
   SamsungDriver(super.storage);
 
   WebSocket? _socket;
+  String? _ip;
   Completer<List<Map<String, dynamic>>>? _apps;
 
   static const _knownIds = {
@@ -46,6 +49,7 @@ class SamsungDriver extends TvDriver {
   @override
   Future<void> connect(String ip) async {
     await disconnect();
+    _ip = ip;
     setStatus(TvStatus.connecting);
     final token = await storage.token(ip);
     final name = base64.encode(utf8.encode('Meu Controle'));
@@ -123,6 +127,7 @@ class SamsungDriver extends TvDriver {
       }
     }
     id ??= _knownIds[app];
+    debugPrint('SAMSUNG launch ${app.name} id=$id type=$type');
     if (id == null) return false;
     _socket?.add(jsonEncode({
       'method': 'ms.channel.emit',
@@ -135,7 +140,32 @@ class SamsungDriver extends TvDriver {
         },
       },
     }));
+    _launchViaHttp(app, id);
     return true;
+  }
+
+  /// Plano B: API HTTP da TV (REST e DIAL), usada quando o WebSocket ignora o comando.
+  Future<void> _launchViaHttp(StreamingApp app, String id) async {
+    final ip = _ip;
+    if (ip == null) return;
+    final http = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    final urls = [
+      'http://$ip:8001/api/v2/applications/$id',
+      if (app == StreamingApp.youtube || app == StreamingApp.netflix)
+        'http://$ip:8001/ws/apps/${app.label}',
+    ];
+    for (final url in urls) {
+      try {
+        final req = await http.postUrl(Uri.parse(url));
+        final res = await req.close();
+        debugPrint('SAMSUNG http POST $url -> ${res.statusCode}');
+        await res.drain<void>();
+        if (res.statusCode < 300) break;
+      } catch (e) {
+        debugPrint('SAMSUNG http POST $url falhou: $e');
+      }
+    }
+    http.close(force: true);
   }
 
   @override

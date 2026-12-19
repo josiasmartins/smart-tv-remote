@@ -6,6 +6,7 @@ import '../../domain/tv_brand.dart';
 import '../../domain/tv_device.dart';
 import '../../domain/tv_status.dart';
 import '../tv_storage.dart';
+import 'ir_driver.dart';
 import 'lg_driver.dart';
 import 'roku_driver.dart';
 import 'samsung_driver.dart';
@@ -28,6 +29,9 @@ abstract class TvDriver {
         TvBrand.roku => RokuDriver(storage),
         TvBrand.sony => SonyDriver(storage),
       };
+
+  factory TvDriver.forDevice(TvDevice d, TvStorage storage) =>
+      d.isIr ? IrDriver(storage, d.brand) : TvDriver.forBrand(d.brand, storage);
 
   void setStatus(TvStatus s) {
     _current = s;

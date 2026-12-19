@@ -1,0 +1,151 @@
+import 'package:flutter/services.dart';
+
+import '../../domain/remote_key.dart';
+import '../../domain/streaming_app.dart';
+import '../../domain/tv_brand.dart';
+import '../../domain/tv_status.dart';
+import 'tv_driver.dart';
+
+/// Controle por infravermelho, como o controle original. Não usa Wi-Fi.
+/// Precisa de celular com emissor IR (ex.: Xiaomi). Samsung e LG.
+class IrDriver extends TvDriver {
+  IrDriver(super.storage, this.brand);
+
+  final TvBrand brand;
+  static const _channel = MethodChannel('smart_tv_remote/ir');
+
+  static Future<bool> hasEmitter() async {
+    try {
+      return await _channel.invokeMethod<bool>('hasEmitter') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool supports(TvBrand b) => b == TvBrand.samsung || b == TvBrand.lg;
+
+  // Samsung32: endereço E0E0, comando e seu complemento.
+  static const _samsung = <RemoteKey, int>{
+    RemoteKey.power: 0x40,
+    RemoteKey.up: 0x06,
+    RemoteKey.down: 0x86,
+    RemoteKey.left: 0xA6,
+    RemoteKey.right: 0x46,
+    RemoteKey.enter: 0x16,
+    RemoteKey.back: 0x1A,
+    RemoteKey.home: 0x9E,
+    RemoteKey.menu: 0x58,
+    RemoteKey.source: 0x80,
+    RemoteKey.volumeUp: 0xE0,
+    RemoteKey.volumeDown: 0xD0,
+    RemoteKey.mute: 0xF0,
+    RemoteKey.channelUp: 0x48,
+    RemoteKey.channelDown: 0x08,
+    RemoteKey.rewind: 0xA2,
+    RemoteKey.play: 0xE2,
+    RemoteKey.pause: 0x52,
+    RemoteKey.fastForward: 0x12,
+    RemoteKey.digit0: 0x88,
+    RemoteKey.digit1: 0x20,
+    RemoteKey.digit2: 0xA0,
+    RemoteKey.digit3: 0x60,
+    RemoteKey.digit4: 0x10,
+    RemoteKey.digit5: 0x90,
+    RemoteKey.digit6: 0x50,
+    RemoteKey.digit7: 0x30,
+    RemoteKey.digit8: 0xB0,
+    RemoteKey.digit9: 0x70,
+  };
+
+  // LG (NEC): endereço 04, comando.
+  static const _lg = <RemoteKey, int>{
+    RemoteKey.power: 0x08,
+    RemoteKey.up: 0x40,
+    RemoteKey.down: 0x41,
+    RemoteKey.left: 0x07,
+    RemoteKey.right: 0x06,
+    RemoteKey.enter: 0x44,
+    RemoteKey.back: 0x28,
+    RemoteKey.home: 0x7C,
+    RemoteKey.menu: 0x43,
+    RemoteKey.source: 0x0B,
+    RemoteKey.volumeUp: 0x02,
+    RemoteKey.volumeDown: 0x03,
+    RemoteKey.mute: 0x09,
+    RemoteKey.channelUp: 0x00,
+    RemoteKey.channelDown: 0x01,
+    RemoteKey.rewind: 0x8F,
+    RemoteKey.play: 0xB0,
+    RemoteKey.pause: 0xBA,
+    RemoteKey.fastForward: 0x8E,
+    RemoteKey.digit0: 0x10,
+    RemoteKey.digit1: 0x11,
+    RemoteKey.digit2: 0x12,
+    RemoteKey.digit3: 0x13,
+    RemoteKey.digit4: 0x14,
+    RemoteKey.digit5: 0x15,
+    RemoteKey.digit6: 0x16,
+    RemoteKey.digit7: 0x17,
+    RemoteKey.digit8: 0x18,
+    RemoteKey.digit9: 0x19,
+  };
+
+  /// Padrão de pulsos (microssegundos) para os 4 bytes no formato NEC/Samsung.
+  static List<int> pattern(List<int> bytes, {required int header}) {
+    final p = <int>[header, header];
+    for (final byte in bytes) {
+      for (var bit = 0; bit < 8; bit++) {
+        p.add(560);
+        p.add((byte >> bit) & 1 == 1 ? 1690 : 560);
+      }
+    }
+    p.add(560); // marca final
+    return p;
+  }
+
+  static List<int>? patternFor(TvBrand brand, RemoteKey key) {
+    if (brand == TvBrand.samsung) {
+      final c = _samsung[key];
+      return c == null ? null : pattern([0xE0, 0xE0, c, ~c & 0xFF], header: 4500);
+    }
+    if (brand == TvBrand.lg) {
+      final c = _lg[key];
+      return c == null ? null : pattern([0x04, 0xFB, c, ~c & 0xFF], header: 9000);
+    }
+    return null;
+  }
+
+  @override
+  Future<void> connect(String ip) async {
+    if (!await hasEmitter()) {
+      setStatus(TvStatus.disconnected);
+      throw StateError('Este celular não tem emissor infravermelho.');
+    }
+    await markConnected(brand, TvDeviceIr.address);
+  }
+
+  @override
+  void send(RemoteKey key) {
+    final p = patternFor(brand, key);
+    if (p == null) return;
+    // LG usa cabeçalho 9000/4500: ajusta o segundo valor do cabeçalho.
+    if (brand == TvBrand.lg) p[1] = 4500;
+    // O controle original repete o quadro; duas vezes aumenta a chance de a TV captar.
+    final twice = [...p, 40000, ...p];
+    _channel.invokeMethod<void>('transmit', {'frequency': 38000, 'pattern': twice});
+  }
+
+  @override
+  Future<bool> launchApp(StreamingApp app) async => false;
+
+  @override
+  Future<bool> sendText(String text) async => false;
+
+  @override
+  Future<void> disconnect() async => setStatus(TvStatus.disconnected);
+}
+
+/// Endereço usado para TVs por infravermelho.
+abstract final class TvDeviceIr {
+  static const address = 'ir';
+}
