@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:io' show InternetAddress;
 
 import 'package:flutter/foundation.dart';
@@ -8,54 +8,185 @@ import '../../data/drivers/tv_driver.dart';
 import '../../data/tv_scanner.dart';
 import '../../data/tv_storage.dart';
 import '../../domain/remote_key.dart';
+import '../../domain/streaming_app.dart';
 import '../../domain/tv_brand.dart';
 import '../../domain/tv_device.dart';
 import '../../domain/tv_status.dart';
 
-/// Estado e aÃ§Ãµes da tela do controle (qualquer marca).
+/// Estado e ações da tela do controle (qualquer marca).
+///
+/// Mantém a conexão sozinho: reconecta se cair, ao voltar para o app e ao
+/// apertar um botão. Se o IP da TV mudou, procura a TV de novo na rede.
 class RemoteController extends ChangeNotifier {
   RemoteController({TvStorage? storage, TvScanner? scanner})
       : storage = storage ?? TvStorage(),
         scanner = scanner ?? TvScanner();
 
+  static const _maxAttempts = 6;
+
   final TvStorage storage;
   final TvScanner scanner;
   TvDriver? _driver;
   StreamSubscription<TvStatus>? _sub;
+  Timer? _retry;
+  bool _connecting = false;
+  bool _disposed = false;
+  int _attempt = 0;
   TvDevice? device;
 
-  /// Mensagem para mostrar ao usuÃ¡rio (erro ou aviso); a tela a consome.
+  /// Mensagem para mostrar ao usuário (erro ou aviso); a tela a consome.
   String? notice;
 
   TvStatus get status => _driver?.status ?? TvStatus.disconnected;
+  bool get isConnected => status == TvStatus.connected;
 
-  /// Reconecta na Ãºltima TV usada, se houver.
-  Future<void> restore() async {
-    final last = await storage.lastDevice();
-    if (last != null) await connect(last);
+  void _say(String message) {
+    notice = message;
+    notifyListeners();
   }
 
-  Future<void> connect(TvDevice target, {String? key}) async {
+  /// Reconecta na última TV usada, se houver.
+  Future<void> restore() async {
+    final last = await storage.lastDevice();
+    if (last != null) await connect(last, silent: true);
+  }
+
+  Future<void> connect(TvDevice target, {String? key, bool silent = false}) async {
+    _retry?.cancel();
+    _connecting = true;
     await _sub?.cancel();
     await _driver?.dispose();
     device = target;
     final driver = TvDriver.forBrand(target.brand, storage);
     _driver = driver;
-    _sub = driver.statusStream.listen((_) => notifyListeners());
+    _sub = driver.statusStream.listen(_onStatus);
     if (key != null) await storage.saveToken(target.ip, key);
     notifyListeners();
+    var ok = true;
     try {
       await driver.connect(target.ip);
     } catch (_) {
-      notice = 'NÃ£o consegui conectar na ${target.brand.label}. '
-          'A TV estÃ¡ ligada e na mesma rede?';
-      notifyListeners();
+      ok = false;
     }
+    _connecting = false;
+    if (!ok) {
+      if (!silent) {
+        _say('Não consegui conectar na ${target.brand.label}. '
+            'A TV está ligada e na mesma rede?');
+      }
+      _scheduleRetry();
+    }
+  }
+
+  void _onStatus(TvStatus s) {
+    notifyListeners();
+    if (s == TvStatus.connected) {
+      _attempt = 0;
+      _retry?.cancel();
+    } else if (s == TvStatus.disconnected && !_connecting) {
+      _scheduleRetry();
+    }
+  }
+
+  void _scheduleRetry() {
+    if (_disposed || device == null) return;
+    if (_retry?.isActive ?? false) return;
+    if (_attempt >= _maxAttempts) return;
+    final seconds = (2 << _attempt).clamp(2, 30);
+    _attempt++;
+    _retry = Timer(Duration(seconds: seconds), _reconnect);
+  }
+
+  Future<void> _reconnect() async {
+    var target = device;
+    if (target == null || _disposed) return;
+    // Depois de algumas falhas, o IP pode ter mudado: procura a TV de novo.
+    if (_attempt >= 3) {
+      final found = await _rediscover(target);
+      if (found != null) target = found;
+    }
+    await connect(target, silent: true);
+  }
+
+  Future<TvDevice?> _rediscover(TvDevice old) async {
+    try {
+      await for (final d in scanner.scan()) {
+        if (d.brand == old.brand) return d;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Chamar ao voltar para o app: reconecta se a conexão caiu.
+  Future<void> onResumed() async {
+    if (device == null) {
+      await restore();
+    } else if (!isConnected && !_connecting) {
+      _attempt = 0;
+      await connect(device!, silent: true);
+    }
+  }
+
+  /// Chamar ao ir para segundo plano: para as tentativas.
+  void onPaused() => _retry?.cancel();
+
+  /// Garante a conexão antes de um comando.
+  Future<bool> ensureConnected() async {
+    if (isConnected) return true;
+    final target = device ?? await storage.lastDevice();
+    if (target == null) return false;
+    if (!_connecting) {
+      _attempt = 0;
+      await connect(target, silent: true);
+    }
+    return _waitConnected();
   }
 
   void press(RemoteKey key) {
     HapticFeedback.lightImpact();
-    _driver?.send(key);
+    final driver = _driver;
+    if (driver != null && isConnected) {
+      driver.send(key);
+      return;
+    }
+    ensureConnected().then((ok) {
+      if (ok) {
+        _driver?.send(key);
+      } else {
+        _say('Sem conexão com a TV. Toque na barra de status para escolher a TV.');
+      }
+    });
+  }
+
+  Future<void> launch(StreamingApp app) async {
+    HapticFeedback.lightImpact();
+    if (!await ensureConnected()) {
+      _say('Sem conexão com a TV.');
+      return;
+    }
+    final ok = await _driver!.launchApp(app);
+    _say(ok
+        ? 'Abrindo ${app.label}...'
+        : '${app.label} não foi encontrado nesta TV.');
+  }
+
+  /// Digita [text] na TV; [submit] aperta OK depois.
+  Future<bool> typeText(String text, {bool submit = false}) async {
+    if (text.trim().isEmpty) return false;
+    if (!await ensureConnected()) {
+      _say('Sem conexão com a TV.');
+      return false;
+    }
+    final ok = await _driver!.sendText(text);
+    if (!ok) {
+      _say('A TV não aceitou o texto. Abra um campo de busca nela primeiro.');
+      return false;
+    }
+    if (submit) {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      _driver?.send(RemoteKey.enter);
+    }
+    return true;
   }
 
   /// Link gravado nas tags NFC: tvremote://tv?brand=samsung&ip=...&key=power
@@ -76,26 +207,23 @@ class RemoteController extends ChangeNotifier {
     final ip = uri.queryParameters['ip'];
     final key = RemoteKey.parse(uri.queryParameters['key']);
     if (brand == null || ip == null || InternetAddress.tryParse(ip) == null) {
-      notice = 'Tag invÃ¡lida.';
-      notifyListeners();
+      _say('Tag inválida.');
       return;
     }
     final target = TvDevice(brand, ip);
-    if (device != target || status != TvStatus.connected) {
-      await connect(target);
+    if (device != target || !isConnected) {
+      await connect(target, silent: true);
       if (!await _waitConnected()) {
-        notice ??= 'NÃ£o consegui conectar. Confira a TV.';
-        notifyListeners();
+        _say('Não consegui conectar. Confira a TV.');
         return;
       }
     }
     if (key != null) {
       press(key);
-      notice = '${key.label} enviado para ${brand.label}.';
+      _say('${key.label} enviado para ${brand.label}.');
     } else {
-      notice = 'Conectado Ã  ${brand.label}.';
+      _say('Conectado à ${brand.label}.');
     }
-    notifyListeners();
   }
 
   Future<bool> _waitConnected() async {
@@ -105,7 +233,7 @@ class RemoteController extends ChangeNotifier {
     try {
       await driver.statusStream
           .firstWhere((s) => s == TvStatus.connected)
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 12));
       return true;
     } catch (_) {
       return false;
@@ -114,6 +242,8 @@ class RemoteController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _retry?.cancel();
     _sub?.cancel();
     _driver?.dispose();
     super.dispose();

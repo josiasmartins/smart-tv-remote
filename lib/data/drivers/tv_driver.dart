@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../domain/remote_key.dart';
+import '../../domain/streaming_app.dart';
 import '../../domain/tv_brand.dart';
 import '../../domain/tv_device.dart';
 import '../../domain/tv_status.dart';
@@ -36,6 +37,12 @@ abstract class TvDriver {
   Future<void> connect(String ip);
   void send(RemoteKey key);
   Future<void> disconnect();
+
+  /// Abre o app na TV. Devolve false se a TV não o tem.
+  Future<bool> launchApp(StreamingApp app);
+
+  /// Digita [text] no campo de texto aberto na TV.
+  Future<bool> sendText(String text);
 
   Future<void> dispose() async {
     await disconnect();

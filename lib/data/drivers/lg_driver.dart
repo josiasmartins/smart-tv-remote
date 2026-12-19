@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../domain/remote_key.dart';
+import '../../domain/streaming_app.dart';
 import '../../domain/tv_brand.dart';
 import '../../domain/tv_status.dart';
 import 'tv_driver.dart';
@@ -15,6 +16,13 @@ class LgDriver extends TvDriver {
   WebSocket? _ws;
   WebSocket? _pointer;
   int _id = 0;
+  final _pending = <String, Completer<Map<String, dynamic>>>{};
+
+  static const _knownIds = {
+    StreamingApp.netflix: 'netflix',
+    StreamingApp.youtube: 'youtube.leanback.v4',
+    StreamingApp.crunchyroll: 'crunchyroll',
+  };
 
   static const _manifest = {
     'manifestVersion': 1,
@@ -79,15 +87,10 @@ class LgDriver extends TvDriver {
         case 'registered':
           final key = payload['client-key'];
           if (key != null) await storage.saveToken(ip, '$key');
-          _request('ptr', 'ssap://com.webos.service.networkinput/getPointerInputSocket');
           await markConnected(TvBrand.lg, ip);
-        case 'response':
-          if (msg['id'] == 'ptr' && payload['socketPath'] != null) {
-            final http = HttpClient()
-              ..badCertificateCallback = (cert, host, port) => true;
-            _pointer = await WebSocket.connect('${payload['socketPath']}',
-                customClient: http);
-          }
+          _openPointer();
+        case 'response' || 'error':
+          _pending.remove(msg['id'])?.complete(payload);
       }
     } catch (_) {
       // Mensagem inesperada: ignora.
@@ -101,6 +104,45 @@ class LgDriver extends TvDriver {
       'uri': uri,
       'payload': ?payload,
     }));
+  }
+
+  /// Envia um pedido SSAP e espera a resposta.
+  Future<Map<String, dynamic>> _call(String uri, [Map<String, Object>? payload]) {
+    final id = 'call_';
+    final c = _pending[id] = Completer();
+    _request(id, uri, payload);
+    return c.future.timeout(const Duration(seconds: 5), onTimeout: () {
+      _pending.remove(id);
+      return <String, dynamic>{};
+    });
+  }
+
+  Future<void> _openPointer() async {
+    final res = await _call('ssap://com.webos.service.networkinput/getPointerInputSocket');
+    final path = res['socketPath'];
+    if (path == null) return;
+    final http = HttpClient()..badCertificateCallback = (cert, host, port) => true;
+    _pointer = await WebSocket.connect('$path', customClient: http);
+  }
+
+  @override
+  Future<bool> launchApp(StreamingApp app) async {
+    if (status != TvStatus.connected) return false;
+    var id = _knownIds[app];
+    final res = await _call('ssap://com.webos.applicationManager/listLaunchPoints');
+    for (final p in (res['launchPoints'] as List?) ?? const []) {
+      if (app.matches('${(p as Map)['title']}')) id = '${p['id']}';
+    }
+    if (id == null) return false;
+    final r = await _call('ssap://system.launcher/launch', {'id': id});
+    return r['returnValue'] != false;
+  }
+
+  @override
+  Future<bool> sendText(String text) async {
+    if (status != TvStatus.connected) return false;
+    final r = await _call('ssap://com.webos.service.ime/insertText', {'text': text, 'replace': 0});
+    return r['returnValue'] != false;
   }
 
   void _button(String name) => _pointer?.add('type:button\nname:$name\n\n');

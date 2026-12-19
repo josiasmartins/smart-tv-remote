@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../domain/remote_key.dart';
 import 'remote_controller.dart';
+import 'widgets/app_shortcuts.dart';
 import 'widgets/connect_sheet.dart';
 import 'widgets/dpad.dart';
 import 'widgets/nfc_sheet.dart';
@@ -13,6 +14,7 @@ import 'widgets/numpad_sheet.dart';
 import 'widgets/remote_button.dart';
 import 'widgets/rocker.dart';
 import 'widgets/status_pill.dart';
+import 'widgets/voice_sheet.dart';
 
 class RemotePage extends StatefulWidget {
   const RemotePage({super.key});
@@ -21,7 +23,7 @@ class RemotePage extends StatefulWidget {
   State<RemotePage> createState() => _RemotePageState();
 }
 
-class _RemotePageState extends State<RemotePage> {
+class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final _controller = RemoteController();
   final _links = AppLinks();
   StreamSubscription<Uri>? _linkSub;
@@ -29,6 +31,7 @@ class _RemotePageState extends State<RemotePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _start();
   }
 
@@ -44,7 +47,17 @@ class _RemotePageState extends State<RemotePage> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _controller.onResumed();
+    } else if (state == AppLifecycleState.paused) {
+      _controller.onPaused();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _linkSub?.cancel();
     _controller.dispose();
     super.dispose();
@@ -78,6 +91,11 @@ class _RemotePageState extends State<RemotePage> {
   void _openNfc() => _showSheet(
         scroll: true,
         (_) => NfcSheet(controller: _controller),
+      );
+
+  void _openVoice() => _showSheet(
+        scroll: true,
+        (_) => VoiceSheet(controller: _controller),
       );
 
   void _openNumbers() => _showSheet(
@@ -129,7 +147,9 @@ class _RemotePageState extends State<RemotePage> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 28),
+                  const SizedBox(height: 20),
+                  AppShortcuts(onApp: _controller.launch, onVoice: _openVoice),
+                  const SizedBox(height: 24),
                   Dpad(onKey: press),
                   const SizedBox(height: 24),
                   Row(

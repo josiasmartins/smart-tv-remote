@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import '../../domain/remote_key.dart';
+import '../../domain/streaming_app.dart';
 import '../../domain/tv_brand.dart';
 import '../../domain/tv_status.dart';
 import 'tv_driver.dart';
@@ -11,6 +13,12 @@ class SamsungDriver extends TvDriver {
   SamsungDriver(super.storage);
 
   WebSocket? _socket;
+  Completer<List<Map<String, dynamic>>>? _apps;
+
+  static const _knownIds = {
+    StreamingApp.netflix: '11101200001',
+    StreamingApp.youtube: '111299001912',
+  };
 
   static String _code(RemoteKey k) => switch (k) {
         RemoteKey.power => 'KEY_POWER',
@@ -65,6 +73,10 @@ class SamsungDriver extends TvDriver {
   Future<void> _onMessage(String ip, dynamic raw) async {
     try {
       final msg = jsonDecode(raw as String) as Map<String, dynamic>;
+      if (msg['event'] == 'ed.installedApp.get') {
+        final list = ((msg['data'] as Map?)?['data'] as List?) ?? const [];
+        _apps?.complete([for (final a in list) Map<String, dynamic>.from(a as Map)]);
+      }
       if (msg['event'] == 'ms.channel.connect') {
         final token = (msg['data'] as Map?)?['token'];
         if (token != null) await storage.saveToken(ip, '$token');
@@ -87,6 +99,56 @@ class SamsungDriver extends TvDriver {
         'TypeOfRemote': 'SendRemoteKey',
       },
     }));
+  }
+
+  Future<List<Map<String, dynamic>>> _installedApps() async {
+    final c = _apps = Completer();
+    _socket?.add(jsonEncode({
+      'method': 'ms.channel.emit',
+      'params': {'event': 'ed.installedApp.get', 'to': 'host'},
+    }));
+    return c.future.timeout(const Duration(seconds: 3), onTimeout: () => []);
+  }
+
+  @override
+  Future<bool> launchApp(StreamingApp app) async {
+    if (status != TvStatus.connected) return false;
+    String? id;
+    var type = 2;
+    for (final a in await _installedApps()) {
+      if (app.matches('${a['name']}')) {
+        id = '${a['appId']}';
+        type = (a['app_type'] as num?)?.toInt() ?? 2;
+        break;
+      }
+    }
+    id ??= _knownIds[app];
+    if (id == null) return false;
+    _socket?.add(jsonEncode({
+      'method': 'ms.channel.emit',
+      'params': {
+        'event': 'ed.apps.launch',
+        'to': 'host',
+        'data': {
+          'appId': id,
+          'action_type': type == 2 ? 'DEEP_LINK' : 'NATIVE_LAUNCH',
+        },
+      },
+    }));
+    return true;
+  }
+
+  @override
+  Future<bool> sendText(String text) async {
+    if (status != TvStatus.connected) return false;
+    void remote(String cmd, String data, String type) =>
+        _socket?.add(jsonEncode({
+          'method': 'ms.remote.control',
+          'params': {'Cmd': cmd, 'DataOfCmd': data, 'TypeOfRemote': type},
+        }));
+    remote(base64.encode(utf8.encode(text)), 'base64', 'SendInputString');
+    remote('', 'base64', 'SendInputEnd');
+    return true;
   }
 
   @override

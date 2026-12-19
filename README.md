@@ -1,4 +1,4 @@
-﻿# Controle TV Samsung
+﻿# Smart TV Remote
 
 App Flutter (Android) de controle remoto universal por Wi-Fi, com NFC.
 
@@ -34,4 +34,5 @@ Para regenerar o ícone: `flutter pub run flutter_launcher_icons`.
 - Toque em "Toque para conectar": o app procura a TV na rede ou você digita o IP.
 - Na primeira vez, aceite o pedido na tela da TV (o token fica salvo).
 - Ligar a TV desligada exige Wake-on-LAN (não incluído).
+
 

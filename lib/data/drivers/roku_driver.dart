@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 
 import '../../domain/remote_key.dart';
+import '../../domain/streaming_app.dart';
 import '../../domain/tv_brand.dart';
 import '../../domain/tv_status.dart';
 import 'tv_driver.dart';
@@ -59,6 +61,48 @@ class RokuDriver extends TvDriver {
       await (await req.close()).drain<void>();
     } catch (_) {
       setStatus(TvStatus.disconnected);
+    }
+  }
+
+  static const _knownIds = {
+    StreamingApp.netflix: '12',
+    StreamingApp.youtube: '837',
+    StreamingApp.crunchyroll: '2595',
+  };
+
+  Future<void> _post(String path) async {
+    final req = await _http.postUrl(Uri.parse('http://$_ip:8060$path'));
+    await (await req.close()).drain<void>();
+  }
+
+  @override
+  Future<bool> launchApp(StreamingApp app) async {
+    if (_ip == null || status != TvStatus.connected) return false;
+    try {
+      var id = _knownIds[app];
+      final req = await _http.getUrl(Uri.parse('http://$_ip:8060/query/apps'));
+      final xml = await (await req.close()).transform(utf8.decoder).join();
+      for (final m in RegExp(r'<app id="(\d+)"[^>]*>([^<]*)</app>').allMatches(xml)) {
+        if (app.matches(m.group(2)!)) id = m.group(1);
+      }
+      if (id == null) return false;
+      await _post('/launch/$id');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> sendText(String text) async {
+    if (_ip == null || status != TvStatus.connected) return false;
+    try {
+      for (final ch in text.runes.map(String.fromCharCode)) {
+        await _post('/keypress/Lit_${Uri.encodeComponent(ch)}');
+      }
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import '../../domain/remote_key.dart';
+import '../../domain/streaming_app.dart';
 import '../../domain/tv_brand.dart';
 import '../../domain/tv_status.dart';
 import 'tv_driver.dart';
@@ -93,6 +94,45 @@ class SonyDriver extends TvDriver {
       await (await req.close()).drain<void>();
     } catch (_) {
       setStatus(TvStatus.disconnected);
+    }
+  }
+
+  Future<Map<String, dynamic>> _rpc(String service, String method, List<Object> params) async {
+    final req = await _http.postUrl(Uri.parse('http://$_ip/sony/$service'));
+    req.headers
+      ..contentType = ContentType('application', 'json')
+      ..set('X-Auth-PSK', _psk);
+    req.write(jsonEncode({'method': method, 'id': 1, 'params': params, 'version': '1.0'}));
+    final body = await (await req.close()).transform(utf8.decoder).join();
+    return jsonDecode(body) as Map<String, dynamic>;
+  }
+
+  @override
+  Future<bool> launchApp(StreamingApp app) async {
+    if (_ip == null || status != TvStatus.connected) return false;
+    try {
+      final res = await _rpc('appControl', 'getApplicationList', []);
+      final list = ((res['result'] as List?)?.firstOrNull as List?) ?? const [];
+      for (final a in list) {
+        if (app.matches('${(a as Map)['title']}')) {
+          await _rpc('appControl', 'setActiveApp', [
+            {'uri': a['uri']}
+          ]);
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  @override
+  Future<bool> sendText(String text) async {
+    if (_ip == null || status != TvStatus.connected) return false;
+    try {
+      await _rpc('appControl', 'setTextForm', [text]);
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
