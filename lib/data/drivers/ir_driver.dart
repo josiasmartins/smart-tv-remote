@@ -24,7 +24,9 @@ class IrDriver extends TvDriver {
 
   static bool supports(TvBrand b) => b == TvBrand.samsung || b == TvBrand.lg;
 
-  // Samsung32: endereço E0E0, comando e seu complemento.
+  // Samsung32 em notação LIRC (bit mais significativo primeiro): endereço E0E0,
+  // comando e seu complemento. Na emissão os bits saem do menos significativo,
+  // então cada byte é invertido em _rev.
   static const _samsung = <RemoteKey, int>{
     RemoteKey.power: 0x40,
     RemoteKey.up: 0x06,
@@ -90,6 +92,14 @@ class IrDriver extends TvDriver {
     RemoteKey.digit9: 0x19,
   };
 
+  static int _rev(int b) {
+    var r = 0;
+    for (var i = 0; i < 8; i++) {
+      r = (r << 1) | ((b >> i) & 1);
+    }
+    return r;
+  }
+
   /// Padrão de pulsos (microssegundos) para os 4 bytes no formato NEC/Samsung.
   static List<int> pattern(List<int> bytes, {required int header}) {
     final p = <int>[header, header];
@@ -106,7 +116,7 @@ class IrDriver extends TvDriver {
   static List<int>? patternFor(TvBrand brand, RemoteKey key) {
     if (brand == TvBrand.samsung) {
       final c = _samsung[key];
-      return c == null ? null : pattern([0xE0, 0xE0, c, ~c & 0xFF], header: 4500);
+      return c == null ? null : pattern([0xE0, 0xE0, c, ~c & 0xFF].map(_rev).toList(), header: 4500);
     }
     if (brand == TvBrand.lg) {
       final c = _lg[key];
@@ -130,9 +140,7 @@ class IrDriver extends TvDriver {
     if (p == null) return;
     // LG usa cabeçalho 9000/4500: ajusta o segundo valor do cabeçalho.
     if (brand == TvBrand.lg) p[1] = 4500;
-    // O controle original repete o quadro; duas vezes aumenta a chance de a TV captar.
-    final twice = [...p, 40000, ...p];
-    _channel.invokeMethod<void>('transmit', {'frequency': 38000, 'pattern': twice});
+    _channel.invokeMethod<void>('transmit', {'frequency': 38000, 'pattern': p});
   }
 
   @override
