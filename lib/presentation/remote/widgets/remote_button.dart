@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../../core/theme/app_theme.dart';
+import 'fast_tap.dart';
 
 /// Botão padrão do controle (redondo ou retangular).
 class RemoteButton extends StatelessWidget {
@@ -13,6 +13,7 @@ class RemoteButton extends StatelessWidget {
     this.round = false,
     this.color = AppColors.surfaceHigh,
     this.tooltip,
+    this.repeat = false,
   });
 
   final IconData? icon;
@@ -21,6 +22,7 @@ class RemoteButton extends StatelessWidget {
   final bool round;
   final Color color;
   final String? tooltip;
+  final bool repeat;
 
   @override
   Widget build(BuildContext context) {
@@ -30,12 +32,9 @@ class RemoteButton extends StatelessWidget {
     final button = Material(
       color: color,
       shape: shape,
-      child: InkWell(
-        customBorder: shape,
-        onTap: () {
-          HapticFeedback.lightImpact();
-          onTap();
-        },
+      child: FastTap(
+        onTap: onTap,
+        repeat: repeat,
         child: Container(
           width: round ? 60 : null,
           height: round ? 60 : null,

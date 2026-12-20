@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import 'fast_tap.dart';
 
 /// Barra vertical com dois botões (volume, canal).
 class Rocker extends StatelessWidget {
@@ -28,18 +29,16 @@ class Rocker extends StatelessWidget {
         ),
         child: Column(
           children: [
-            IconButton(
-                iconSize: 32,
-                padding: const EdgeInsets.all(18),
-                onPressed: onUp,
-                icon: Icon(up)),
+            FastTap(
+                repeat: true,
+                onTap: onUp,
+                child: Padding(padding: const EdgeInsets.all(18), child: Icon(up, size: 32))),
             Text(label,
                 style: const TextStyle(fontSize: 12, color: Colors.white54)),
-            IconButton(
-                iconSize: 32,
-                padding: const EdgeInsets.all(18),
-                onPressed: onDown,
-                icon: Icon(down)),
+            FastTap(
+                repeat: true,
+                onTap: onDown,
+                child: Padding(padding: const EdgeInsets.all(18), child: Icon(down, size: 32))),
           ],
         ),
       );

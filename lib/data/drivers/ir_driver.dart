@@ -137,21 +137,30 @@ class IrDriver extends TvDriver {
     await markConnected(brand, TvDeviceIr.address);
   }
 
+  static void _transmit(List<int> p) =>
+      _channel.invokeMethod<void>('transmit', {'frequency': 38000, 'pattern': p});
+
   @override
   void send(RemoteKey key) {
     final p = patternFor(brand, key);
     if (p == null) return;
     // LG usa cabeçalho 9000/4500: ajusta o segundo valor do cabeçalho.
     if (brand == TvBrand.lg) p[1] = 4500;
-    _channel.invokeMethod<void>('transmit', {'frequency': 38000, 'pattern': p});
+    _transmit(p);
   }
 
   @override
   Future<bool> launchApp(StreamingApp app) async {
-    // Infravermelho não abre apps; usa o Wi-Fi só para isso (Samsung, via DIAL).
     if (brand != TvBrand.samsung) return false;
+    // Os demais apps não têm botão: usa o Wi-Fi só para abrir (DIAL).
     var ip = await storage.wifiIp(brand);
     if (ip != null && await SamsungDriver.dial(ip, app)) return true;
+    // Reserva sem Wi-Fi: o Netflix tem botão próprio no controle oficial (código IR
+    // Samsung32 07/F3). Não funcionou na QN43QEF1AGXZD nos testes, mas existe em
+    // outros modelos.
+    if (app == StreamingApp.netflix && ip == null) {
+      _transmit(pattern([0xE0, 0xE0, 0xCF, ~0xCF & 0xFF].map(_rev).toList(), header: 4500));
+    }
     // IP desconhecido ou mudou: procura a TV na rede e tenta de novo.
     await for (final d in TvScanner().scan()) {
       if (d.brand != brand) continue;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../domain/remote_key.dart';
+import 'fast_tap.dart';
 
 /// Direcional circular com botão OK no centro.
 class Dpad extends StatelessWidget {
@@ -13,10 +14,10 @@ class Dpad extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget arrow(IconData icon, RemoteKey key, Alignment at) => Align(
           alignment: at,
-          child: IconButton(
-            iconSize: 38,
-            onPressed: () => onKey(key),
-            icon: Icon(icon),
+          child: FastTap(
+            repeat: true,
+            onTap: () => onKey(key),
+            child: SizedBox(width: 72, height: 72, child: Icon(icon, size: 38)),
           ),
         );
     return Container(
@@ -37,7 +38,7 @@ class Dpad extends StatelessWidget {
           arrow(Icons.keyboard_arrow_left, RemoteKey.left, const Alignment(-.85, 0)),
           arrow(Icons.keyboard_arrow_right, RemoteKey.right, const Alignment(.85, 0)),
           Center(
-            child: GestureDetector(
+            child: FastTap(
               onTap: () => onKey(RemoteKey.enter),
               child: Container(
                 width: 96,
