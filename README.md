@@ -9,7 +9,7 @@ App Flutter (Android) que controla a TV pelo **Wi-Fi** (Samsung, LG, Roku e Sony
 | ![Controle](docs/screenshots/01-controle.png) | ![Teclado](docs/screenshots/02-teclado-numerico.png) | ![Voz](docs/screenshots/03-voz.png) |
 
 > O primeiro print é do celular real, conectado à TV Samsung QN43QEF1AGXZD. Os outros dois foram
-> feitos num emulador (por isso as cores mudam: o Android do emulador usa outro tema dinâmico).
+> feitos num emulador (sem filtro de cor de tela).
 
 ## Sumário
 
