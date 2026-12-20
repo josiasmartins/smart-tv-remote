@@ -4,6 +4,9 @@ import '../../domain/remote_key.dart';
 import '../../domain/streaming_app.dart';
 import '../../domain/tv_brand.dart';
 import '../../domain/tv_status.dart';
+import '../../domain/tv_device.dart';
+import '../tv_scanner.dart';
+import 'samsung_driver.dart';
 import 'tv_driver.dart';
 
 /// Controle por infravermelho, como o controle original. Não usa Wi-Fi.
@@ -144,7 +147,21 @@ class IrDriver extends TvDriver {
   }
 
   @override
-  Future<bool> launchApp(StreamingApp app) async => false;
+  Future<bool> launchApp(StreamingApp app) async {
+    // Infravermelho não abre apps; usa o Wi-Fi só para isso (Samsung, via DIAL).
+    if (brand != TvBrand.samsung) return false;
+    var ip = await storage.wifiIp(brand);
+    if (ip != null && await SamsungDriver.dial(ip, app)) return true;
+    // IP desconhecido ou mudou: procura a TV na rede e tenta de novo.
+    await for (final d in TvScanner().scan()) {
+      if (d.brand != brand) continue;
+      ip = d.ip;
+      await storage.saveDevice(TvDevice(brand, ip));
+      await storage.saveDevice(TvDevice.ir(brand));
+      return SamsungDriver.dial(ip, app);
+    }
+    return false;
+  }
 
   @override
   Future<bool> sendText(String text) async => false;

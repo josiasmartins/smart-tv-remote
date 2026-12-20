@@ -149,14 +149,32 @@ class SamsungDriver extends TvDriver {
   Future<bool> _launchViaDial(StreamingApp app) async {
     final ip = _ip;
     if (ip == null) return false;
+    return dial(ip, app);
+  }
+
+  /// Abre [app] por DIAL no [ip] (não precisa de senha nem de pareamento).
+  static Future<bool> dial(String ip, StreamingApp app) async {
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 3);
     try {
       final req = await http.postUrl(Uri.parse('http://$ip:8080/ws/app/${app.label}'));
       req.headers.contentType = ContentType.text;
+      // O YouTube na TV só aceita o pedido de apps Android (senão responde 403).
+      if (app == StreamingApp.youtube) {
+        req.headers.set('Origin', 'package:com.google.android.youtube');
+      }
       final res = await req.close();
       await res.drain<void>();
       debugPrint('SAMSUNG dial ${app.label} -> ${res.statusCode}');
-      return res.statusCode == 200 || res.statusCode == 201;
+      if (res.statusCode != 200 && res.statusCode != 201) return false;
+      // Algumas TVs respondem 200 mas não abrem o app: confere o estado.
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+        final st = await http.getUrl(Uri.parse('http://$ip:8080/ws/app/${app.label}'));
+        final r = await st.close();
+        final body = await r.transform(utf8.decoder).join();
+        if (body.contains('<state>running</state>')) return true;
+      }
+      return false;
     } catch (e) {
       debugPrint('SAMSUNG dial falhou: $e');
       return false;

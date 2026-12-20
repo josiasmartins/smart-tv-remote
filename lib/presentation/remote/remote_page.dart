@@ -9,7 +9,6 @@ import 'remote_controller.dart';
 import 'widgets/app_shortcuts.dart';
 import 'widgets/connect_sheet.dart';
 import 'widgets/dpad.dart';
-import 'widgets/nfc_sheet.dart';
 import 'widgets/numpad_sheet.dart';
 import 'widgets/remote_button.dart';
 import 'widgets/rocker.dart';
@@ -35,7 +34,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _start();
   }
 
-  /// Abre pelo link de uma tag NFC ou reconecta na última TV.
+  /// Abre pelo link tvremote:// ou reconecta na última TV.
   Future<void> _start() async {
     _linkSub = _links.uriLinkStream.listen(_controller.handleLink);
     final initial = await _links.getInitialLink();
@@ -88,11 +87,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     );
   }
 
-  void _openNfc() => _showSheet(
-        scroll: true,
-        (_) => NfcSheet(controller: _controller),
-      );
-
   void _openVoice() => _showSheet(
         scroll: true,
         (_) => VoiceSheet(controller: _controller),
@@ -131,13 +125,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                         onTap: _openConnect,
                       ),
                       const Spacer(),
-                      RemoteButton(
-                        icon: Icons.nfc,
-                        round: true,
-                        tooltip: 'NFC',
-                        onTap: _openNfc,
-                      ),
-                      const SizedBox(width: 10),
                       RemoteButton(
                         icon: Icons.power_settings_new,
                         color: AppColors.danger,

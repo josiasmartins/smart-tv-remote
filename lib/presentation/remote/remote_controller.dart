@@ -171,9 +171,13 @@ class RemoteController extends ChangeNotifier {
       return;
     }
     final ok = await _driver!.launchApp(app);
-    _say(ok
-        ? 'Abrindo ${app.label}...'
-        : '${app.label} não foi encontrado nesta TV.');
+    if (ok) {
+      _say('Abrindo ${app.label}...');
+    } else {
+      // Esta TV não abre o app por atalho: leva ao menu inicial para escolher.
+      _driver?.send(RemoteKey.home);
+      _say('${app.label} não abre por atalho nesta TV. Abri o menu inicial para você escolher.');
+    }
   }
 
   /// Digita [text] na TV; [submit] aperta OK depois.
@@ -195,18 +199,7 @@ class RemoteController extends ChangeNotifier {
     return true;
   }
 
-  /// Link gravado nas tags NFC: tvremote://tv?brand=samsung&ip=...&key=power
-  Uri buildLink([RemoteKey? key]) => Uri(
-        scheme: 'tvremote',
-        host: 'tv',
-        queryParameters: {
-          'brand': device!.brand.name,
-          'ip': device!.ip,
-          if (key != null) 'key': key.name,
-        },
-      );
-
-  /// Executa um link de tag NFC: conecta (se preciso) e envia a tecla.
+  /// Executa um link tvremote://tv?brand=..&ip=..&key=.. ou &app=..: conecta (se preciso) e age.
   Future<void> handleLink(Uri uri) async {
     if (uri.scheme != 'tvremote') return;
     final brand = TvBrand.parse(uri.queryParameters['brand']);
@@ -228,6 +221,7 @@ class RemoteController extends ChangeNotifier {
       }
     }
     if (app != null) {
+      await launch(app);
     } else if (key != null) {
       press(key);
       _say('${key.label} enviado para ${brand.label}.');

@@ -1,6 +1,6 @@
-﻿# Smart TV Remote
+# Smart TV Remote
 
-App Flutter (Android) de controle remoto universal por Wi-Fi, com NFC.
+App Flutter (Android) de controle remoto universal por Wi-Fi. Também controla por infravermelho (sem Wi-Fi).
 
 | Marca | Protocolo | Observação |
 |---|---|---|
@@ -9,16 +9,13 @@ App Flutter (Android) de controle remoto universal por Wi-Fi, com NFC.
 | Roku (TCL, Hisense...) | ECP 8060 | ativar "Controle por apps de rede" |
 | Sony Bravia | IRCC HTTP | ativar Controle IP e chave PSK na TV |
 
-## NFC
-Em NFC, grave uma tag com a ação (ex.: ligar/desligar, mudo). Encostar o celular na tag abre o app e envia o comando. As tags guardam o link `tvremote://tv?brand=samsung&ip=192.168.0.20&key=power`.
-
 ## Estrutura
 ```
 lib/
   core/theme/            tema e cores
   domain/                RemoteKey, TvStatus
   data/drivers/          um driver por marca (Samsung, LG, Roku, Sony)
-  data/                  TvScanner, TvStorage, NfcService
+  data/                  TvScanner, TvStorage
   presentation/remote/   RemotePage, RemoteController e widgets
 ```
 

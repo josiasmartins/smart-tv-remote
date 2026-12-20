@@ -18,7 +18,12 @@ class TvStorage {
     final p = await _prefs;
     await p.setString('tv_brand', d.brand.name);
     await p.setString('tv_ip', d.ip);
+    if (!d.isIr) await p.setString('tv_wifi_{d.brand.name}', d.ip);
   }
+
+  /// Último IP (Wi-Fi) conhecido da TV desta marca, mesmo se o modo atual for IR.
+  Future<String?> wifiIp(TvBrand brand) async =>
+      (await _prefs).getString('tv_wifi_{brand.name}');
 
   Future<String?> token(String ip) async =>
       (await _prefs).getString('tv_token_$ip');
